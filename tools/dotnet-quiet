@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Compact wrapper around dotnet CLI to minimize LLM context token usage.
+# Usage:
+#   tools/dotnet-quiet build [project_or_sln]
+#   tools/dotnet-quiet test [project_or_sln] [filter]
+#   tools/dotnet-quiet add <project> <package> [version]
+
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CMD="${1:-help}"
+shift || true
+
+case "$CMD" in
+  build)
+    TARGET="${1:-$ROOT_DIR/Jellyfin.Plugin.Renamer.slnx}"
+    OUT=$(dotnet build "$TARGET" --nologo -v q "-clp:ErrorsOnly;NoSummary" 2>&1)
+    CODE=$?
+    CLEAN=$(printf '%s\n' "$OUT" | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' | head -n 35)
+    if [ $CODE -eq 0 ]; then
+      echo "BUILD OK"
+    else
+      echo "BUILD FAILED (exit $CODE):"
+      printf '%s\n' "$CLEAN"
+    fi
+    exit $CODE
+    ;;
+
+  test)
+    TARGET="${1:-$ROOT_DIR/tests/Jellyfin.Plugin.Renamer.Tests/Jellyfin.Plugin.Renamer.Tests.csproj}"
+    FILTER="${2:-}"
+    ARGS=("$TARGET" --nologo -v q)
+    if [ -n "$FILTER" ]; then
+      ARGS+=(--filter "$FILTER")
+    fi
+    OUT=$(dotnet test "${ARGS[@]}" 2>&1)
+    CODE=$?
+    if [ $CODE -eq 0 ]; then
+      SUMMARY=$(printf '%s\n' "$OUT" | grep -E '^(Passed!|Total tests:)' | tail -n 1)
+      echo "TEST OK: ${SUMMARY:-all passed}"
+    else
+      echo "TEST FAILED (exit $CODE):"
+      printf '%s\n' "$OUT" \
+        | grep -E '(error CS|Failed |Error Message:|Expected:|Actual:|Assert\.|at Jellyfin\.|Failed!)' \
+        | head -n 45
+    fi
+    exit $CODE
+    ;;
+
+  add)
+    PROJ="${1:?Usage: dotnet-quiet add <project> <package> [version]}"
+    PKG="${2:?Usage: dotnet-quiet add <project> <package> [version]}"
+    VER="${3:-}"
+    ARGS=(add "$PROJ" package "$PKG")
+    if [ -n "$VER" ]; then
+      ARGS+=(--version "$VER")
+    fi
+    OUT=$(dotnet "${ARGS[@]}" 2>&1)
+    CODE=$?
+    if [ $CODE -eq 0 ]; then
+      ADDED=$(printf '%s\n' "$OUT" | grep -oE "PackageReference for package '[^']+' version '[^']+'" | tail -n 1)
+      echo "PKG OK: ${ADDED:-$PKG}"
+    else
+      echo "PKG FAILED (exit $CODE):"
+      printf '%s\n' "$OUT" | grep -iE '(error|warn|unable|not found)' | head -n 20
+    fi
+    exit $CODE
+    ;;
+
+  *)
+    cat <<'EOF'
+Usage:
+  tools/dotnet-quiet build [target]            # 1-line OK or errors only (max 40 lines)
+  tools/dotnet-quiet test [target] [filter]    # 1-line summary or failures/errors only
+  tools/dotnet-quiet add <proj> <pkg> [ver]    # 1-line confirmation or errors only
+EOF
+    exit 1
+    ;;
+esac

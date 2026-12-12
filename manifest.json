@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "b4d1b82f-87d2-4302-8e12-881b8bb13890",
+    "name": "Library Renamer",
+    "description": "Standardizes, reorganizes, and renames media files (movies, series, seasons, episodes) and their associated sidecar files (subtitles, NFOs, artwork) based on configurable naming templates and Jellyfin library metadata.",
+    "overview": "Metadata-driven media file, folder, and sidecar renamer with dry-run diffing, playback/hardlink protection, and SQLite rollback journaling.",
+    "owner": "Andrei-Home",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.1.0",
+        "changelog": "Fix library scope filtering in Preview/Dry-Run Diff and prevent duplicate year suffixes in file and folder names.",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases/download/v1.0.1.0/jellyfin-plugin-renamer_1.0.1.0.zip",
+        "checksum": "9186d263c65cb159656ad608778c748cf911b5f31ea634bc2ca73e23fa3e6e72",
+        "timestamp": "2026-12-12T17:39:30Z"
+      }
+    ]
+  }
+]

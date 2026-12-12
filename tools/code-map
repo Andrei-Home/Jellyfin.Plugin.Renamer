@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""
+code-map: Ultra-compact codebase & markdown structure mapper to minimize LLM token usage.
+
+Usage:
+  tools/code-map                     # Compact tree + C# type summary across src/ and tests/
+  tools/code-map <file-or-dir>       # Detailed symbols & line numbers for file(s)
+  tools/code-map --md <file.md>      # Markdown section outline with line ranges (e.g. PLAN.md)
+  tools/code-map --find <Symbol>     # Locate symbol definitions with file:line
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+SKIP_DIRS = {"bin", "obj", ".git", ".vs", ".idea", "node_modules", ".bin", ".asm-inspect"}
+
+TYPE_RE = re.compile(
+    r"^\s*(?:public|internal|protected|private)?\s*"
+    r"(?:static\s+|abstract\s+|sealed\s+|partial\s+)*"
+    r"(class|interface|record|enum|struct)\s+([A-Za-z0-9_<>,]+)"
+)
+MEMBER_RE = re.compile(
+    r"^\s*(?:public|internal|protected)\s+"
+    r"(?:static\s+|virtual\s+|override\s+|abstract\s+|async\s+|readonly\s+)*"
+    r"([A-Za-z0-9_<>,?.\[\]]+)\s+([A-Za-z0-9_]+)\s*(\([^;]*\)|\s*\{\s*get|\s*=>)"
+)
+CTOR_RE = re.compile(
+    r"^\s*(?:public|internal|protected)\s+([A-Za-z0-9_]+)\s*(\([^)]*\))\s*(?::|\{|=>|$)"
+)
+MD_HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
+
+
+def iter_cs_files(root: Path):
+    if root.is_file():
+        if root.suffix == ".cs":
+            yield root
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for f in sorted(filenames):
+            if f.endswith(".cs"):
+                yield Path(dirpath) / f
+
+
+def map_markdown(md_path: Path):
+    lines = md_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    headings = []
+    for idx, line in enumerate(lines, 1):
+        m = MD_HEADING_RE.match(line)
+        if m:
+            headings.append((idx, len(m.group(1)), m.group(2)))
+    print(f"{md_path} ({len(lines)} lines)")
+    for i, (start, level, title) in enumerate(headings):
+        end = headings[i + 1][0] - 1 if i + 1 < len(headings) else len(lines)
+        indent = "  " * (level - 1)
+        print(f"  L{start}-{end}: {indent}{title}")
+
+
+def map_cs_file(path: Path, rel_base: Path, detailed: bool):
+    rel = path.relative_to(rel_base) if path.is_relative_to(rel_base) else path
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    types = []
+    members = []
+    type_names = set()
+
+    for idx, line in enumerate(lines, 1):
+        tm = TYPE_RE.match(line)
+        if tm:
+            kind, name = tm.group(1), tm.group(2)
+            base_name = name.split("<")[0]
+            type_names.add(base_name)
+            types.append((idx, kind, name))
+            continue
+        if detailed:
+            cm = CTOR_RE.match(line)
+            if cm and cm.group(1) in type_names:
+                members.append((idx, f"ctor {cm.group(1)}{cm.group(2)}"))
+                continue
+            mm = MEMBER_RE.match(line)
+            if mm:
+                ret, name, tail = mm.group(1), mm.group(2), mm.group(3).strip()
+                if ret in {"return", "throw", "new", "await", "if", "else"}:
+                    continue
+                sig = f"{name}{tail}" if tail.startswith("(") else f"{name}: {ret}"
+                members.append((idx, sig))
+
+    type_summary = ", ".join(f"{k} {n}@L{ln}" for ln, k, n in types) or "no types"
+    print(f"{rel} ({len(lines)}L) -> {type_summary}")
+    if detailed:
+        for ln, sig in members:
+            print(f"  L{ln}: {sig}")
+
+
+def find_symbol(root: Path, query: str):
+    q = query.lower()
+    hits = 0
+    for f in iter_cs_files(root):
+        rel = f.relative_to(root)
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        for idx, line in enumerate(lines, 1):
+            tm = TYPE_RE.match(line)
+            if tm and q in tm.group(2).lower():
+                print(f"{rel}:{idx}: {tm.group(1)} {tm.group(2)}")
+                hits += 1
+                continue
+            mm = MEMBER_RE.match(line)
+            if mm and q in mm.group(2).lower():
+                print(f"{rel}:{idx}: {mm.group(1)} {mm.group(2)}")
+                hits += 1
+    if hits == 0:
+        print(f"No C# symbol matching '{query}'")
+
+
+def main():
+    repo_root = Path(__file__).resolve().parent.parent
+    args = sys.argv[1:]
+
+    if not args:
+        for sub in ("src", "tests"):
+            p = repo_root / sub
+            if p.exists():
+                for f in iter_cs_files(p):
+                    map_cs_file(f, repo_root, detailed=False)
+        return
+
+    if args[0] == "--md" and len(args) >= 2:
+        target = Path(args[1])
+        if not target.is_absolute():
+            target = repo_root / target
+        map_markdown(target)
+        return
+
+    if args[0] == "--find" and len(args) >= 2:
+        find_symbol(repo_root, args[1])
+        return
+
+    for arg in args:
+        target = Path(arg)
+        if not target.is_absolute():
+            target = repo_root / target
+        if target.is_file() and target.suffix.lower() == ".md":
+            map_markdown(target)
+        elif target.is_file():
+            map_cs_file(target, repo_root, detailed=True)
+        elif target.is_dir():
+            for f in iter_cs_files(target):
+                map_cs_file(f, repo_root, detailed=True)
+        else:
+            print(f"Not found: {arg}", file=sys.stderr)
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

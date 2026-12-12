@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fast cached .NET assembly & NuGet API inspector (replaces temporary reflection xUnit tests).
+# Usage:
+#   tools/asm-inspect search <Pattern>
+#   tools/asm-inspect type <TypeName> [memberFilter]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="$SCRIPT_DIR/.asm-inspect"
+OUT_DIR="$SCRIPT_DIR/.bin"
+DLL="$OUT_DIR/AsmInspect.dll"
+
+if [ ! -f "$DLL" ] || [ "$SRC_DIR/Program.cs" -nt "$DLL" ] || [ "$SRC_DIR/AsmInspect.csproj" -nt "$DLL" ]; then
+  dotnet build "$SRC_DIR/AsmInspect.csproj" -c Release -o "$OUT_DIR" --nologo -v q -clp:ErrorsOnly >/dev/null
+fi
+
+exec dotnet "$DLL" "$@"

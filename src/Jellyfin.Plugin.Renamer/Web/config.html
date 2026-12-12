@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Library Renamer</title>
+</head>
+<body>
+<div id="RenamerConfigPage"
+     data-role="page"
+     class="page type-interior pluginConfigurationPage"
+     data-require="emby-input,emby-button,emby-select,emby-checkbox"
+     data-controller="__plugin/renamer.js">
+
+    <style>
+        #RenamerConfigPage .renamer-section {
+            margin-bottom: 2.25rem;
+            padding: 1.25rem;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #RenamerConfigPage .renamer-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            margin-bottom: 1rem;
+            align-items: center;
+        }
+        #RenamerConfigPage .renamer-lib-card {
+            padding: 0.9rem 1rem;
+            margin-bottom: 0.75rem;
+            border-radius: 6px;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #RenamerConfigPage .renamer-lib-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        #RenamerConfigPage .renamer-lib-paths {
+            font-family: monospace;
+            font-size: 0.85em;
+            opacity: 0.78;
+            margin: 0.35rem 0 0.6rem 1.8rem;
+            word-break: break-all;
+        }
+        #RenamerConfigPage .renamer-lib-overrides {
+            margin-left: 1.8rem;
+            margin-top: 0.65rem;
+            padding-top: 0.65rem;
+            border-top: 1px dashed rgba(255, 255, 255, 0.12);
+        }
+        #RenamerConfigPage .renamer-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+        #RenamerConfigPage .renamer-preview-pill {
+            font-family: monospace;
+            font-size: 0.86em;
+            padding: 0.45rem 0.7rem;
+            margin-top: 0.3rem;
+            border-radius: 4px;
+            background: rgba(0, 164, 220, 0.12);
+            border-left: 3px solid #00a4dc;
+            word-break: break-all;
+        }
+        #RenamerConfigPage .renamer-preview-pill.invalid {
+            background: rgba(220, 53, 69, 0.14);
+            border-left-color: #dc3545;
+        }
+        #RenamerConfigPage .renamer-preview-pill.warn {
+            background: rgba(255, 193, 7, 0.14);
+            border-left-color: #ffc107;
+        }
+        #RenamerConfigPage .renamer-token-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            margin: 0.5rem 0 1rem 0;
+        }
+        #RenamerConfigPage .renamer-chip {
+            font-family: monospace;
+            font-size: 0.8em;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            cursor: pointer;
+            user-select: none;
+        }
+        #RenamerConfigPage .renamer-chip:hover {
+            background: rgba(0, 164, 220, 0.3);
+        }
+        #RenamerConfigPage .renamer-badge {
+            display: inline-block;
+            padding: 0.16rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.76em;
+            font-weight: 600;
+            margin-right: 0.3rem;
+            white-space: nowrap;
+        }
+        #RenamerConfigPage .badge-matched { background: rgba(40, 167, 69, 0.25); color: #75e08f; }
+        #RenamerConfigPage .badge-unmatched { background: rgba(255, 193, 7, 0.25); color: #ffe082; }
+        #RenamerConfigPage .badge-playing { background: rgba(220, 53, 69, 0.28); color: #ff8a95; }
+        #RenamerConfigPage .badge-hardlink { background: rgba(253, 126, 20, 0.26); color: #ffb77c; }
+        #RenamerConfigPage .badge-dryrun { background: rgba(23, 162, 184, 0.26); color: #80e5ff; }
+        #RenamerConfigPage .badge-type { background: rgba(255, 255, 255, 0.12); color: #e0e0e0; }
+        #RenamerConfigPage .badge-ready { background: rgba(0, 164, 220, 0.28); color: #7ad7ff; }
+        #RenamerConfigPage .badge-skipped { background: rgba(108, 117, 125, 0.3); color: #ccc; }
+        #RenamerConfigPage .renamer-table-wrap {
+            overflow-x: auto;
+            max-height: 460px;
+            overflow-y: auto;
+            margin-top: 0.75rem;
+        }
+        #RenamerConfigPage table.renamer-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88em;
+        }
+        #RenamerConfigPage table.renamer-table th,
+        #RenamerConfigPage table.renamer-table td {
+            text-align: left;
+            padding: 0.55rem 0.65rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            vertical-align: top;
+        }
+        #RenamerConfigPage .renamer-path-diff {
+            font-family: monospace;
+            font-size: 0.9em;
+            word-break: break-all;
+        }
+        #RenamerConfigPage .renamer-path-src { opacity: 0.7; }
+        #RenamerConfigPage .renamer-path-dst { color: #7ad7ff; }
+        #RenamerConfigPage .renamer-progress-box {
+            margin: 0.75rem 0;
+            padding: 0.75rem 1rem;
+            border-radius: 6px;
+            background: rgba(0, 164, 220, 0.12);
+        }
+        #RenamerConfigPage .renamer-progress-bar-track {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 0.45rem;
+        }
+        #RenamerConfigPage .renamer-progress-bar-fill {
+            height: 100%;
+            background: #00a4dc;
+            width: 0%;
+            transition: width 0.25s ease;
+        }
+    </style>
+
+    <div data-role="content">
+        <div class="content-primary">
+            <div class="sectionTitleContainer flex align-items-center">
+                <h2 class="sectionTitle">Library Renamer</h2>
+            </div>
+            <p class="fieldDescription">
+                Standardize, reorganize, and rename movie and TV show files, parent folders, and sidecars using Jellyfin metadata with transaction rollback safety.
+            </p>
+
+            <form id="RenamerConfigForm">
+                <!-- 1. Library Selection Panel -->
+                <div class="renamer-section">
+                    <h3 class="sectionTitle">1. Library Selection &amp; Per-Library Overrides</h3>
+                    <div class="fieldDescription" style="margin-bottom: 0.85rem;">
+                        Choose which Jellyfin libraries the renamer is permitted to scan and modify. Unselected libraries are strictly excluded.
+                    </div>
+                    <div class="renamer-toolbar">
+                        <button is="emby-button" type="button" id="btnSelectAllLibs" class="raised button-alt">
+                            <span>Select All</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnDeselectAllLibs" class="raised button-alt">
+                            <span>Deselect All</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnSelectMovieLibs" class="raised button-alt">
+                            <span>Movies Only</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnSelectTvLibs" class="raised button-alt">
+                            <span>TV Shows Only</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnRefreshLibs" class="raised button-alt">
+                            <span>Refresh Libraries</span>
+                        </button>
+                    </div>
+                    <div id="librariesContainer">
+                        <div class="fieldDescription">Loading configured Jellyfin libraries...</div>
+                    </div>
+                </div>
+
+                <!-- 2. Template Management Panel -->
+                <div class="renamer-section">
+                    <h3 class="sectionTitle">2. Naming Templates &amp; Live Preview</h3>
+                    <div class="fieldDescription">
+                        Click a token chip to insert it into the last focused template input. Modifiers: <code>{SeasonNumber:00}</code>, <code>{EpisodeNumber:000}</code>, <code>{Title:upper}</code>, <code>{Title:lower}</code>, <code>{Title:title}</code>.
+                    </div>
+                    <div class="renamer-token-chips" id="tokenChipBar">
+                        <span class="renamer-chip" data-token="{Title}">{Title}</span>
+                        <span class="renamer-chip" data-token="{OriginalTitle}">{OriginalTitle}</span>
+                        <span class="renamer-chip" data-token="{Year}">{Year}</span>
+                        <span class="renamer-chip" data-token="{SeriesName}">{SeriesName}</span>
+                        <span class="renamer-chip" data-token="{SeasonNumber:00}">{SeasonNumber:00}</span>
+                        <span class="renamer-chip" data-token="{EpisodeNumber:00}">{EpisodeNumber:00}</span>
+                        <span class="renamer-chip" data-token="{EpisodeTitle}">{EpisodeTitle}</span>
+                        <span class="renamer-chip" data-token="{Resolution}">{Resolution}</span>
+                        <span class="renamer-chip" data-token="{VideoCodec}">{VideoCodec}</span>
+                        <span class="renamer-chip" data-token="{AudioCodec}">{AudioCodec}</span>
+                        <span class="renamer-chip" data-token="{AudioChannels}">{AudioChannels}</span>
+                        <span class="renamer-chip" data-token="{DynamicRange}">{DynamicRange}</span>
+                        <span class="renamer-chip" data-token="{ImdbId}">{ImdbId}</span>
+                        <span class="renamer-chip" data-token="{TmdbId}">{TmdbId}</span>
+                        <span class="renamer-chip" data-token="{TvdbId}">{TvdbId}</span>
+                        <span class="renamer-chip" data-token="{PartSuffix}">{PartSuffix}</span>
+                    </div>
+
+                    <div class="renamer-grid-2">
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtMovieFileTemplate" label="Movie File Template" data-preview-target="previewMovieFile" data-is-folder="false" data-is-episode="false" />
+                            <div id="previewMovieFile" class="renamer-preview-pill"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtMovieFolderTemplate" label="Movie Folder Template" data-preview-target="previewMovieFolder" data-is-folder="true" data-is-episode="false" />
+                            <div id="previewMovieFolder" class="renamer-preview-pill"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtEpisodeFileTemplate" label="Episode File Template" data-preview-target="previewEpisodeFile" data-is-folder="false" data-is-episode="true" />
+                            <div id="previewEpisodeFile" class="renamer-preview-pill"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtSeriesFolderTemplate" label="Series Folder Template" data-preview-target="previewSeriesFolder" data-is-folder="true" data-is-episode="true" />
+                            <div id="previewSeriesFolder" class="renamer-preview-pill"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtSeasonFolderTemplate" label="Season Folder Template" data-preview-target="previewSeasonFolder" data-is-folder="true" data-is-episode="true" />
+                            <div id="previewSeasonFolder" class="renamer-preview-pill"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtSidecarExtensions" label="Sidecar Extensions (comma-separated)" />
+                            <div class="fieldDescription">Subtitles, metadata, and artwork suffixes renamed alongside primary video files.</div>
+                        </div>
+                    </div>
+
+                    <div class="renamer-grid-2" style="margin-top: 0.75rem;">
+                        <div class="selectContainer">
+                            <select is="emby-select" id="selSpaceReplacement" label="Whitespace Handling">
+                                <option value=" ">Preserve spaces (default)</option>
+                                <option value=".">Replace spaces with dots (.)</option>
+                                <option value="_">Replace spaces with underscores (_)</option>
+                                <option value="-">Replace spaces with dashes (-)</option>
+                            </select>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="txtIllegalCharReplacement" label="Illegal OS Character Replacement" maxlength="4" />
+                            <div class="fieldDescription">Replaces characters forbidden on Windows/Linux/macOS (e.g. <code>: * ? " &lt; &gt; |</code>).</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Safety & Automation Settings Panel -->
+                <div class="renamer-section">
+                    <h3 class="sectionTitle">3. Safety Guardrails &amp; Automation</h3>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkEnableActivePlaybackGuard" />
+                            <span>Active Playback &amp; Transcode Guard</span>
+                        </label>
+                        <div class="fieldDescription">Queries active Jellyfin sessions and skips files currently being streamed or transcoded.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkRequireMetadataMatch" />
+                            <span>Require Verified External Metadata Match (IMDb / TMDb / TVDb)</span>
+                        </label>
+                        <div class="fieldDescription">Skips unmatched or unscraped files so raw release filenames are not cemented prematurely.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkDefaultDryRun" />
+                            <span>Default to Dry-Run Mode</span>
+                        </label>
+                        <div class="fieldDescription">When enabled, API executions without an explicit override perform a non-destructive simulation.</div>
+                    </div>
+
+                    <div class="renamer-grid-2" style="margin: 1rem 0;">
+                        <div class="checkboxContainer">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkEnableMovieFolderRenaming" />
+                                <span>Restructure &amp; Rename Movie Parent Folders</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkEnableSeriesFolderRenaming" />
+                                <span>Restructure &amp; Rename TV Series Folders</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkEnableSeasonFolderRenaming" />
+                                <span>Restructure &amp; Rename TV Season Subfolders</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="chkEnableRealtimeRenaming" />
+                            <span>Enable Real-Time Event-Driven Renaming</span>
+                        </label>
+                        <div class="fieldDescription">Automatically renames newly added or updated items after the metadata scrape debounce window.</div>
+                    </div>
+
+                    <div class="renamer-grid-2" style="margin-top: 1rem;">
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="rngRealtimeDebounce">
+                                Real-Time Debounce Delay: <strong id="lblDebounceValue">20</strong> seconds
+                            </label>
+                            <input type="range" id="rngRealtimeDebounce" min="5" max="120" step="5" value="20" style="width: 100%; margin-top: 0.4rem;" />
+                            <div class="fieldDescription">Wait duration allowing metadata providers to finish scraping before auto-renaming.</div>
+                        </div>
+
+                        <div class="selectContainer">
+                            <select is="emby-select" id="selHardlinkAction" label="Hardlink &amp; Torrent Seeding Behavior">
+                                <option value="0">Warn and Skip (Protect seeding links)</option>
+                                <option value="1">Skip Silently</option>
+                                <option value="2">Rename In-Place (Same filesystem mount only)</option>
+                            </select>
+                        </div>
+
+                        <div class="selectContainer">
+                            <select is="emby-select" id="selJournalRetentionDays" label="Transaction Journal Retention">
+                                <option value="14">14 Days</option>
+                                <option value="30">30 Days (Recommended)</option>
+                                <option value="60">60 Days</option>
+                                <option value="90">90 Days</option>
+                                <option value="0">Never Prune Automatically</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 1.25rem;">
+                        <button is="emby-button" type="submit" class="raised button-submit block">
+                            <span>Save Configuration</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            <!-- 4. Operational Dashboard & Dry-Run Diff -->
+            <div class="renamer-section">
+                <h3 class="sectionTitle">4. Operational Dashboard &amp; Dry-Run Diff</h3>
+                <div class="fieldDescription" style="margin-bottom: 0.85rem;">
+                    Simulate planned rename operations across enabled libraries to audit source/target paths and safety badges before executing on disk.
+                </div>
+
+                <div class="renamer-toolbar">
+                    <button is="emby-button" type="button" id="btnPreviewDiff" class="raised button-alt">
+                        <span>Preview / Dry-Run Diff</span>
+                    </button>
+                    <button is="emby-button" type="button" id="btnExecuteNow" class="raised button-submit">
+                        <span>Run Now (Execute on Disk)</span>
+                    </button>
+                    <span id="lblDiffSummary" class="fieldDescription" style="margin-left: 0.5rem;"></span>
+                </div>
+
+                <div id="liveStatusBox" class="renamer-progress-box" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.9em;">
+                        <span id="lblStatusActivity">Running...</span>
+                        <span id="lblStatusPercent">0%</span>
+                    </div>
+                    <div class="renamer-progress-bar-track">
+                        <div id="barStatusFill" class="renamer-progress-bar-fill"></div>
+                    </div>
+                </div>
+
+                <div id="diffResultsContainer" class="renamer-table-wrap"></div>
+            </div>
+
+            <!-- 5. Transaction Journal & Rollback -->
+            <div class="renamer-section">
+                <h3 class="sectionTitle">5. Transaction Journal &amp; One-Click Rollback</h3>
+                <div class="fieldDescription" style="margin-bottom: 0.85rem;">
+                    Every physical file and folder move is logged in an ACID SQLite journal. Revert any completed batch in reverse chronological order.
+                </div>
+
+                <div class="renamer-toolbar">
+                    <button is="emby-button" type="button" id="btnRefreshJournal" class="raised button-alt">
+                        <span>Refresh History</span>
+                    </button>
+                    <button is="emby-button" type="button" id="btnPruneJournal" class="raised button-alt">
+                        <span>Prune Expired Records</span>
+                    </button>
+                </div>
+
+                <div id="journalContainer" class="renamer-table-wrap">
+                    <div class="fieldDescription">Loading journal history...</div>
+                </div>
+                <div id="journalEntriesDetail" class="renamer-table-wrap" style="margin-top: 1rem;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

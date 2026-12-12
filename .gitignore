@@ -1,0 +1,14 @@
+# Build & test outputs
+[Bb]in/
+[Oo]bj/
+dist/
+tools/.bin/
+TestResults/
+
+# IDE & OS files
+.vs/
+.idea/
+*.user
+*.suo
+*.swp
+.DS_Store
