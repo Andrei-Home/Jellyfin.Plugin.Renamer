@@ -94,7 +94,7 @@ All endpoints require administrator elevation (`RequiresElevation`) and are root
 | `GET` | `/Plugins/Renamer/Libraries` | Lists discovered Jellyfin libraries and their per-library renamer settings. |
 | `POST` | `/Plugins/Renamer/Libraries` | Updates enabled library IDs and per-library configuration overrides. |
 | `POST` | `/Plugins/Renamer/ValidateTemplate` | Validates template syntax and renders a sample output string. |
-| `POST` | `/Plugins/Renamer/Preview` | Simulates planned operations across selected/enabled libraries without disk writes. |
+| `POST` | `/Plugins/Renamer/Preview` | Returns actionable planned rename operations across selected/enabled libraries without disk writes. |
 | `POST` | `/Plugins/Renamer/Execute` | Executes a rename batch (supports `DryRun` override and `409 Conflict` run-lock protection). |
 | `GET` | `/Plugins/Renamer/Status` | Returns live progress percentage, active status, and last run summary. |
 | `GET` | `/Plugins/Renamer/Journal` | Lists recent SQLite transaction batches (`?limit=50`). |

@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Plugin version (4-part, e.g. 1.0.1.0)'
+        description: 'Plugin version (4-part, e.g. 1.0.2.0)'
         required: false
-        default: '1.0.1.0'
+        default: '1.0.2.0'
       target_abi:
         description: 'Jellyfin Target ABI'
         required: false
@@ -46,7 +46,7 @@ jobs:
       - name: Verify release bundle packaging
         run: |
           chmod +x scripts/build-release.sh
-          ./scripts/build-release.sh --version 1.0.1.0 --target-abi 10.10.0.0
+          ./scripts/build-release.sh --version 1.0.2.0 --target-abi 10.10.0.0
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -81,7 +81,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             RAW_VER="${GITHUB_REF#refs/tags/v}"
           else
-            RAW_VER="${{ github.event.inputs.version || '1.0.1.0' }}"
+            RAW_VER="${{ github.event.inputs.version || '1.0.2.0' }}"
           fi
           # Normalize 3-part semver to 4-part assembly/plugin version if needed
           DOT_COUNT=$(awk -F"." '{print NF-1}' <<< "${RAW_VER}")

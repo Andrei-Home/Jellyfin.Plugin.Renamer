@@ -56,7 +56,7 @@ public class RenameEngineService
     }
 
     /// <summary>
-    /// Generates a preview diff of planned rename operations without modifying any files on disk.
+    /// Generates a preview diff of actionable rename operations without modifying any files on disk.
     /// </summary>
     public Task<IReadOnlyList<PlannedOperation>> PreviewAsync(
         IReadOnlyList<Guid>? targetLibraryIds = null,
@@ -65,23 +65,10 @@ public class RenameEngineService
         PluginConfiguration? configurationOverride = null)
     {
         var config = configurationOverride ?? Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        if (!LibraryScopeFilter.HasAnyLibraryInScope(config, targetLibraryIds))
-        {
-            return Task.FromResult<IReadOnlyList<PlannedOperation>>(Array.Empty<PlannedOperation>());
-        }
+        var evaluated = EvaluateCandidateOperations(config, targetLibraryIds, targetItemIds, cancellationToken);
+        var actionable = evaluated.Where(IsActionable).ToList();
 
-        var collisionDetector = new CollisionDetector();
-        var operations = new List<PlannedOperation>();
-
-        var items = QueryCandidateItems(targetItemIds);
-        foreach (var item in items)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var itemOps = PlanItemOperations(item, config, targetLibraryIds, collisionDetector);
-            operations.AddRange(itemOps);
-        }
-
-        return Task.FromResult<IReadOnlyList<PlannedOperation>>(operations);
+        return Task.FromResult<IReadOnlyList<PlannedOperation>>(actionable);
     }
 
     /// <summary>
@@ -109,28 +96,26 @@ public class RenameEngineService
 
         try
         {
-            var plannedOperations = await PreviewAsync(
+            var plannedOperations = EvaluateCandidateOperations(
+                config,
                 targetLibraryIds,
-                cancellationToken,
                 targetItemIds,
-                config).ConfigureAwait(false);
+                cancellationToken);
+            var executableOps = plannedOperations.Where(IsActionable).ToList();
 
-            summary.Operations = plannedOperations.ToList();
             summary.TotalEvaluated = plannedOperations.Count;
 
             if (dryRun)
             {
-                summary.RenamedCount = plannedOperations.Count(o => o.CanExecute);
-                summary.SkippedCount = plannedOperations.Count(o => !o.CanExecute);
+                summary.Operations = executableOps;
+                summary.RenamedCount = executableOps.Count;
+                summary.SkippedCount = plannedOperations.Count - executableOps.Count;
                 _statusTracker.CompleteRun(summary);
                 return summary;
             }
 
+            summary.Operations = plannedOperations;
             _journalManager.CreateBatch(batchId, triggerType);
-
-            var executableOps = plannedOperations
-                .Where(o => o.CanExecute && !o.IsDryRunOnlyLibrary)
-                .ToList();
 
             int dryRunOnlySkipped = plannedOperations.Count(o => o.CanExecute && o.IsDryRunOnlyLibrary);
             int completed = 0;
@@ -246,6 +231,36 @@ public class RenameEngineService
         }
 
         return result;
+    }
+
+    private static bool IsActionable(PlannedOperation operation)
+    {
+        return operation.CanExecute && !operation.IsDryRunOnlyLibrary;
+    }
+
+    private List<PlannedOperation> EvaluateCandidateOperations(
+        PluginConfiguration config,
+        IReadOnlyList<Guid>? targetLibraryIds,
+        IReadOnlyList<Guid>? targetItemIds,
+        CancellationToken cancellationToken)
+    {
+        if (!LibraryScopeFilter.HasAnyLibraryInScope(config, targetLibraryIds))
+        {
+            return [];
+        }
+
+        var collisionDetector = new CollisionDetector();
+        var operations = new List<PlannedOperation>();
+
+        var items = QueryCandidateItems(targetItemIds);
+        foreach (var item in items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var itemOps = PlanItemOperations(item, config, targetLibraryIds, collisionDetector);
+            operations.AddRange(itemOps);
+        }
+
+        return operations;
     }
 
     private IEnumerable<BaseItem> QueryCandidateItems(IReadOnlyList<Guid>? targetItemIds)

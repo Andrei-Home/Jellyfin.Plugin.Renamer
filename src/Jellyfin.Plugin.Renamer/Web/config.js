@@ -311,18 +311,17 @@ export default function (view) {
     function renderOperationsTable(operations) {
         const container = getEl('diffResultsContainer');
         const summaryLbl = getEl('lblDiffSummary');
+        const actionableOps = (operations || []).filter(o => o.CanExecute && !o.IsDryRunOnlyLibrary);
 
-        if (!operations || operations.length === 0) {
-            summaryLbl.textContent = '0 items evaluated.';
-            container.innerHTML = '<div class="fieldDescription">No matching media items found in the enabled libraries.</div>';
+        if (actionableOps.length === 0) {
+            summaryLbl.textContent = '0 actionable files.';
+            container.innerHTML = '<div class="fieldDescription">No actionable files found in the enabled libraries.</div>';
             return;
         }
 
-        const readyCount = operations.filter(o => o.CanExecute && !o.IsDryRunOnlyLibrary).length;
-        const skippedCount = operations.length - readyCount;
-        summaryLbl.textContent = `${operations.length} evaluated (${readyCount} actionable, ${skippedCount} skipped / dry-run only)`;
+        summaryLbl.textContent = `${actionableOps.length} actionable ${actionableOps.length === 1 ? 'file' : 'files'}`;
 
-        const rows = operations.map(op => `
+        const rows = actionableOps.map(op => `
             <tr>
                 <td>
                     <strong>${escapeHtml(op.ItemName)}</strong><br/>

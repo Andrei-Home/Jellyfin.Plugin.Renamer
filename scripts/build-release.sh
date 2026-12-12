@@ -6,7 +6,7 @@ PROJECT_PATH="${ROOT_DIR}/src/Jellyfin.Plugin.Renamer/Jellyfin.Plugin.Renamer.cs
 MANIFEST_PATH="${ROOT_DIR}/manifest.json"
 OUT_DIR="${ROOT_DIR}/dist"
 
-VERSION="1.0.1.0"
+VERSION="1.0.2.0"
 TARGET_ABI="10.10.0.0"
 REPO_SLUG="${GITHUB_REPOSITORY:-Andrei-Home/Jellyfin.Plugin.Renamer}"
 CHANGELOG="Automated release build."

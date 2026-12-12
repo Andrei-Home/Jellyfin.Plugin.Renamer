@@ -623,4 +623,131 @@ public class RenameEngineEdgeCaseTests : IDisposable
         Assert.True(File.Exists(expectedMoviePath));
         Assert.True(File.Exists(expectedEpisodePath));
     }
+
+    [Fact]
+    public async Task PreviewAndDryRun_ReturnsOnlyActionableFiles()
+    {
+        Guid dryRunLibId = Guid.NewGuid();
+        string dryRunLibRoot = Path.Combine(_rootDir, "dryrun_only_lib");
+        Directory.CreateDirectory(dryRunLibRoot);
+
+        _libraryManager.GetVirtualFolders().Returns([
+            new VirtualFolderInfo
+            {
+                ItemId = _libraryId.ToString(),
+                Name = "Active Movies",
+                CollectionType = CollectionTypeOptions.movies,
+                Locations = [_libraryRoot]
+            },
+            new VirtualFolderInfo
+            {
+                ItemId = dryRunLibId.ToString(),
+                Name = "Protected DryRun Movies",
+                CollectionType = CollectionTypeOptions.movies,
+                Locations = [dryRunLibRoot]
+            }
+        ]);
+
+        // 1. Already properly named (SourcePath == TargetPath) -> non-actionable
+        string alreadyNamedDir = Path.Combine(_libraryRoot, "Inception (2010)");
+        Directory.CreateDirectory(alreadyNamedDir);
+        string alreadyNamedPath = Path.Combine(alreadyNamedDir, "Inception (2010).mkv");
+        File.WriteAllText(alreadyNamedPath, "already named");
+
+        // 2. Unmatched item -> non-actionable
+        string unmatchedPath = Path.Combine(_libraryRoot, "unmatched_raw.mkv");
+        File.WriteAllText(unmatchedPath, "unmatched");
+
+        // 3. Excluded subfolder item -> non-actionable
+        string incomingDir = Path.Combine(_libraryRoot, "_incoming");
+        Directory.CreateDirectory(incomingDir);
+        string excludedPath = Path.Combine(incomingDir, "excluded_raw.mkv");
+        File.WriteAllText(excludedPath, "excluded");
+
+        // 4. Dry-Run Only library item -> non-actionable
+        string dryRunOnlyPath = Path.Combine(dryRunLibRoot, "dryrun_raw.mkv");
+        File.WriteAllText(dryRunOnlyPath, "dryrun");
+
+        // 5. Genuinely actionable item needing rename
+        string actionablePath = Path.Combine(_libraryRoot, "gladiator.2000.raw.mkv");
+        File.WriteAllText(actionablePath, "actionable");
+
+        var alreadyNamedMovie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Inception",
+            ProductionYear = 2010,
+            Path = alreadyNamedPath,
+            ProviderIds = new Dictionary<string, string> { ["Imdb"] = "tt1375666" }
+        };
+        var unmatchedMovie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Unmatched",
+            ProductionYear = 2024,
+            Path = unmatchedPath,
+            ProviderIds = new Dictionary<string, string>()
+        };
+        var excludedMovie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Excluded",
+            ProductionYear = 2024,
+            Path = excludedPath,
+            ProviderIds = new Dictionary<string, string> { ["Imdb"] = "tt5555555" }
+        };
+        var dryRunLibMovie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Protected",
+            ProductionYear = 2024,
+            Path = dryRunOnlyPath,
+            ProviderIds = new Dictionary<string, string> { ["Imdb"] = "tt6666666" }
+        };
+        var actionableMovie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Gladiator",
+            ProductionYear = 2000,
+            Path = actionablePath,
+            ProviderIds = new Dictionary<string, string> { ["Imdb"] = "tt0172495" }
+        };
+
+        _libraryManager.GetItemList(Arg.Any<InternalItemsQuery>())
+            .Returns([alreadyNamedMovie, unmatchedMovie, excludedMovie, dryRunLibMovie, actionableMovie]);
+
+        var config = new PluginConfiguration
+        {
+            EnabledLibraryIds = [_libraryId, dryRunLibId],
+            RequireMetadataMatch = true,
+            PerLibrarySettings = new Dictionary<string, LibraryConfiguration>
+            {
+                [_libraryId.ToString()] = new LibraryConfiguration
+                {
+                    IsEnabled = true,
+                    ExcludedSubfolders = ["_incoming"]
+                },
+                [dryRunLibId.ToString()] = new LibraryConfiguration
+                {
+                    IsEnabled = true,
+                    DryRunOnly = true
+                }
+            }
+        };
+
+        var engine = CreateEngine();
+
+        var previewOps = await engine.PreviewAsync(configurationOverride: config);
+        var singlePreviewOp = Assert.Single(previewOps);
+        Assert.Equal(actionableMovie.Id, singlePreviewOp.ItemId);
+        Assert.True(singlePreviewOp.CanExecute);
+        Assert.False(singlePreviewOp.IsDryRunOnlyLibrary);
+
+        var dryRunSummary = await engine.ExecuteAsync(dryRun: true, configurationOverride: config);
+        var singleDryRunOp = Assert.Single(dryRunSummary.Operations);
+        Assert.Equal(actionableMovie.Id, singleDryRunOp.ItemId);
+        Assert.Equal(5, dryRunSummary.TotalEvaluated);
+        Assert.Equal(1, dryRunSummary.RenamedCount);
+        Assert.Equal(4, dryRunSummary.SkippedCount);
+    }
 }
