@@ -9,11 +9,11 @@
     "versions": [
       {
         "version": "1.0.2.0",
-        "changelog": "Show only actionable files in Preview and Dry-Run results.",
+        "changelog": "Release v1.0.2.0",
         "targetAbi": "10.10.0.0",
         "sourceUrl": "https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases/download/v1.0.2.0/jellyfin-plugin-renamer_1.0.2.0.zip",
-        "checksum": "b3a1a795612160fa065f0d97141a9b61680d42c036989daad206b642cdb9e8d4",
-        "timestamp": "2026-12-12T18:04:28Z"
+        "checksum": "e7ccc5ad43d47072b2f6bf18c6baafc4e668c8bec11e6f74034d986a654fd61e",
+        "timestamp": "2026-12-12T18:16:04Z"
       },
       {
         "version": "1.0.1.0",
