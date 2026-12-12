@@ -1,0 +1,129 @@
+name: Build, Test & Release Plugin
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Plugin version (4-part, e.g. 1.0.1.0)'
+        required: false
+        default: '1.0.1.0'
+      target_abi:
+        description: 'Jellyfin Target ABI'
+        required: false
+        default: '10.10.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Compile & Unit Test (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'ga'
+
+      - name: Restore dependencies
+        run: dotnet restore Jellyfin.Plugin.Renamer.slnx
+
+      - name: Build solution (Release)
+        run: dotnet build Jellyfin.Plugin.Renamer.slnx -c Release --no-restore
+
+      - name: Execute xUnit test suite
+        run: dotnet test Jellyfin.Plugin.Renamer.slnx -c Release --no-build --verbosity normal
+
+      - name: Verify release bundle packaging
+        run: |
+          chmod +x scripts/build-release.sh
+          ./scripts/build-release.sh --version 1.0.1.0 --target-abi 10.10.0.0
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-plugin-renamer-bundle
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+  publish-release:
+    name: Package Release & Update Manifest
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'ga'
+
+      - name: Determine version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW_VER="${GITHUB_REF#refs/tags/v}"
+          else
+            RAW_VER="${{ github.event.inputs.version || '1.0.1.0' }}"
+          fi
+          # Normalize 3-part semver to 4-part assembly/plugin version if needed
+          DOT_COUNT=$(awk -F"." '{print NF-1}' <<< "${RAW_VER}")
+          if [[ "${DOT_COUNT}" -eq 2 ]]; then
+            PLUGIN_VER="${RAW_VER}.0"
+          else
+            PLUGIN_VER="${RAW_VER}"
+          fi
+          echo "version=${PLUGIN_VER}" >> "${GITHUB_OUTPUT}"
+          echo "tag=v${RAW_VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build release zip, SHA-256 checksum & update manifest.json
+        run: |
+          chmod +x scripts/build-release.sh
+          ./scripts/build-release.sh \
+            --version "${{ steps.meta.outputs.version }}" \
+            --target-abi "${{ github.event.inputs.target_abi || '10.10.0.0' }}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --changelog "Release ${{ steps.meta.outputs.tag }}" \
+            --update-manifest
+
+      - name: Commit updated manifest.json to default branch
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          DEFAULT_BRANCH="${{ github.event.repository.default_branch }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp manifest.json /tmp/manifest.json.updated
+          git checkout "${DEFAULT_BRANCH}"
+          cp /tmp/manifest.json.updated manifest.json
+          if ! git diff --quiet manifest.json; then
+            git add manifest.json
+            git commit -m "chore(release): update manifest.json for ${{ steps.meta.outputs.version }}"
+            git push origin "${DEFAULT_BRANCH}"
+          fi
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/*.sha256
