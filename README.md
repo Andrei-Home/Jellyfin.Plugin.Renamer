@@ -125,3 +125,18 @@ dotnet test Jellyfin.Plugin.Renamer.slnx -c Release
 ```
 
 Release artifacts (`.zip` bundle and `.sha256` checksum) are written to `dist/`. See [`PLAN.md`](./PLAN.md) for architectural details.
+
+### Versioning Policy
+
+Increment the 4-part plugin version (`Major.Minor.Patch.0`) **every time code changes are made** to the plugin (`src/`):
+
+1. Update `<Version>`, `<AssemblyVersion>`, and `<FileVersion>` in [`src/Jellyfin.Plugin.Renamer/Jellyfin.Plugin.Renamer.csproj`](./src/Jellyfin.Plugin.Renamer/Jellyfin.Plugin.Renamer.csproj).
+2. Update the default `VERSION` in [`scripts/build-release.sh`](./scripts/build-release.sh) (and `.github/workflows/ci-release.yml` if present).
+3. Rebuild the release package and prepend the new version entry & SHA-256 checksum to [`manifest.json`](./manifest.json):
+   ```bash
+   ./scripts/build-release.sh \
+     --version <Major.Minor.Patch.0> \
+     --changelog "<short summary of changes>" \
+     --update-manifest
+   ```
+
