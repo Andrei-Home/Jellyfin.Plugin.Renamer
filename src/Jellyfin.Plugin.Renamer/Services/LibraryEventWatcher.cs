@@ -22,6 +22,7 @@ public class LibraryEventWatcher : IHostedService
     private readonly ILibraryManager _libraryManager;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SqliteJournalManager _journalManager;
+    private readonly RenameEngineService? _renameEngine;
     private readonly ILogger<LibraryEventWatcher> _logger;
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _debounceTimers = new();
 
@@ -32,12 +33,14 @@ public class LibraryEventWatcher : IHostedService
         ILibraryManager libraryManager,
         IServiceScopeFactory scopeFactory,
         SqliteJournalManager journalManager,
-        ILogger<LibraryEventWatcher> logger)
+        ILogger<LibraryEventWatcher> logger,
+        RenameEngineService? renameEngine = null)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _journalManager = journalManager ?? throw new ArgumentNullException(nameof(journalManager));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _renameEngine = renameEngine;
     }
 
     /// <inheritdoc />
@@ -87,6 +90,11 @@ public class LibraryEventWatcher : IHostedService
     {
         var item = e.Item;
         if (item is not (Movie or Episode))
+        {
+            return;
+        }
+
+        if (_renameEngine != null && _renameEngine.IsSyncingItem(item.Id))
         {
             return;
         }

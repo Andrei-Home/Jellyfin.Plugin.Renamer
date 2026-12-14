@@ -750,4 +750,127 @@ public class RenameEngineEdgeCaseTests : IDisposable
         Assert.Equal(1, dryRunSummary.RenamedCount);
         Assert.Equal(4, dryRunSummary.SkippedCount);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenLibraryUpdateTriggersNfoSaver_MovesExistingNfoSidecarWithoutCollision()
+    {
+        string rawVideo = Path.Combine(_libraryRoot, "Zombie Nation_Television X_480p.mp4");
+        string rawNfo = Path.Combine(_libraryRoot, "Zombie Nation_Television X_480p.nfo");
+        const string originalNfoXml = "<movie><title>Zombie Nation</title><year>2020</year></movie>";
+        File.WriteAllText(rawVideo, "video-bytes");
+        File.WriteAllText(rawNfo, originalNfoXml);
+
+        var movie = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Zombie Nation",
+            ProductionYear = 2020,
+            Path = rawVideo,
+            ProviderIds = new Dictionary<string, string> { ["Imdb"] = "tt1234567" }
+        };
+
+        _libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns([movie]);
+        _libraryManager.GetItemById(movie.Id).Returns(movie);
+
+        // Simulate Jellyfin's NfoSaver writing a .nfo file at item.Path during UpdateItemAsync
+        _libraryManager.UpdateItemAsync(
+                Arg.Any<BaseItem>(),
+                Arg.Any<BaseItem>(),
+                Arg.Any<ItemUpdateType>(),
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var updated = callInfo.ArgAt<BaseItem>(0);
+                string savedNfoPath = Path.ChangeExtension(updated.Path, ".nfo")!;
+                if (!File.Exists(savedNfoPath))
+                {
+                    string? dir = Path.GetDirectoryName(savedNfoPath);
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        Directory.CreateDirectory(dir);
+                    }
+
+                    File.WriteAllText(savedNfoPath, "<movie><title>Auto-saved by Jellyfin NfoSaver</title></movie>");
+                }
+
+                return Task.CompletedTask;
+            });
+
+        var engine = CreateEngine();
+        var summary = await engine.ExecuteAsync(dryRun: false, configurationOverride: CreateEnabledLibraryConfig());
+
+        Assert.Empty(summary.Errors);
+        Assert.Equal(2, summary.RenamedCount);
+
+        string expectedFolder = Path.Combine(_libraryRoot, "Zombie Nation (2020)");
+        string expectedVideo = Path.Combine(expectedFolder, "Zombie Nation (2020).mp4");
+        string expectedNfo = Path.Combine(expectedFolder, "Zombie Nation (2020).nfo");
+
+        Assert.False(File.Exists(rawVideo));
+        Assert.False(File.Exists(rawNfo));
+        Assert.True(File.Exists(expectedVideo));
+        Assert.True(File.Exists(expectedNfo));
+        Assert.Equal(originalNfoXml, File.ReadAllText(expectedNfo));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ConcurrentEventDrivenRuns_SerializesWithoutFileExistsErrors()
+    {
+        string rawVideo1 = Path.Combine(_libraryRoot, "Fuck My Girlfriend...Please Vol.2_Digital Sin_480p.mp4");
+        string rawNfo1 = Path.Combine(_libraryRoot, "Fuck My Girlfriend...Please Vol.2_Digital Sin_480p.nfo");
+        string rawVideo2 = Path.Combine(_libraryRoot, "Zombie Nation_Television X_480p.mp4");
+        string rawNfo2 = Path.Combine(_libraryRoot, "Zombie Nation_Television X_480p.nfo");
+        File.WriteAllText(rawVideo1, "v1");
+        File.WriteAllText(rawNfo1, "<movie><title>Vol. 2</title></movie>");
+        File.WriteAllText(rawVideo2, "v2");
+        File.WriteAllText(rawNfo2, "<movie><title>Zombie Nation</title></movie>");
+
+        var movie1 = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Fuck My Girlfriend...Please Vol. 2",
+            ProductionYear = 2026,
+            Path = rawVideo1,
+            ProviderIds = new Dictionary<string, string> { ["Tmdb"] = "900001" }
+        };
+        var movie2 = new Movie
+        {
+            Id = Guid.NewGuid(),
+            Name = "Zombie Nation",
+            ProductionYear = 2020,
+            Path = rawVideo2,
+            ProviderIds = new Dictionary<string, string> { ["Tmdb"] = "900002" }
+        };
+
+        _libraryManager.GetItemById(movie1.Id).Returns(movie1);
+        _libraryManager.GetItemById(movie2.Id).Returns(movie2);
+        _libraryManager.UpdateItemAsync(
+                Arg.Any<BaseItem>(),
+                Arg.Any<BaseItem>(),
+                Arg.Any<ItemUpdateType>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
+            {
+                await Task.Delay(25);
+                var updated = callInfo.ArgAt<BaseItem>(0);
+                string savedNfoPath = Path.ChangeExtension(updated.Path, ".nfo")!;
+                if (!File.Exists(savedNfoPath))
+                {
+                    File.WriteAllText(savedNfoPath, "<movie />");
+                }
+            });
+
+        var engine = CreateEngine();
+        var cfg = CreateEnabledLibraryConfig();
+
+        var results = await Task.WhenAll(
+            engine.ExecuteAsync(dryRun: false, triggerType: "EventDriven", targetItemIds: [movie1.Id], configurationOverride: cfg),
+            engine.ExecuteAsync(dryRun: false, triggerType: "EventDriven", targetItemIds: [movie1.Id], configurationOverride: cfg),
+            engine.ExecuteAsync(dryRun: false, triggerType: "EventDriven", targetItemIds: [movie2.Id], configurationOverride: cfg));
+
+        Assert.All(results, r => Assert.Empty(r.Errors));
+        Assert.Equal(4, results[0].RenamedCount + results[1].RenamedCount + results[2].RenamedCount);
+        Assert.False(File.Exists(rawNfo1));
+        Assert.False(File.Exists(rawNfo2));
+    }
 }

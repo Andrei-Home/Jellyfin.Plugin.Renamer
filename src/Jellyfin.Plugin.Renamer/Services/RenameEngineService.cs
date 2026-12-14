@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -32,6 +33,8 @@ public class RenameEngineService
     private readonly RenamerStatusTracker _statusTracker;
     private readonly ActivePlaySessionGuard _sessionGuard;
     private readonly ILogger<RenameEngineService> _logger;
+    private readonly SemaphoreSlim _executionLock = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, byte> _activeItemSyncs = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RenameEngineService"/> class.
@@ -72,6 +75,11 @@ public class RenameEngineService
     }
 
     /// <summary>
+    /// Returns true while the engine is updating an item's library record in-place, allowing event watchers to ignore self-triggered updates.
+    /// </summary>
+    public bool IsSyncingItem(Guid itemId) => _activeItemSyncs.ContainsKey(itemId);
+
+    /// <summary>
     /// Executes renaming on library items with full safety checks and transaction journaling.
     /// </summary>
     public async Task<ExecutionSummary> ExecuteAsync(
@@ -92,114 +100,164 @@ public class RenameEngineService
             IsDryRun = dryRun
         };
 
-        _statusTracker.BeginRun(batchId, dryRun ? $"{triggerType} (DryRun)" : triggerType);
-
+        await _executionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var plannedOperations = EvaluateCandidateOperations(
-                config,
-                targetLibraryIds,
-                targetItemIds,
-                cancellationToken);
-            var executableOps = plannedOperations.Where(IsActionable).ToList();
+            _statusTracker.BeginRun(batchId, dryRun ? $"{triggerType} (DryRun)" : triggerType);
 
-            summary.TotalEvaluated = plannedOperations.Count;
-
-            if (dryRun)
+            try
             {
-                summary.Operations = executableOps;
-                summary.RenamedCount = executableOps.Count;
-                summary.SkippedCount = plannedOperations.Count - executableOps.Count;
-                _statusTracker.CompleteRun(summary);
-                return summary;
-            }
+                var plannedOperations = EvaluateCandidateOperations(
+                    config,
+                    targetLibraryIds,
+                    targetItemIds,
+                    cancellationToken);
+                var executableOps = plannedOperations.Where(IsActionable).ToList();
 
-            summary.Operations = plannedOperations;
-            _journalManager.CreateBatch(batchId, triggerType);
+                summary.TotalEvaluated = plannedOperations.Count;
 
-            int dryRunOnlySkipped = plannedOperations.Count(o => o.CanExecute && o.IsDryRunOnlyLibrary);
-            int completed = 0;
-            bool anyFolderRestructured = false;
-
-            foreach (var op in executableOps)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                _statusTracker.UpdateProgress(
-                    (double)completed / Math.Max(1, executableOps.Count) * 100.0,
-                    $"Moving {Path.GetFileName(op.SourcePath)}");
-
-                try
+                if (dryRun)
                 {
-                    if (!File.Exists(op.SourcePath))
+                    summary.Operations = executableOps;
+                    summary.RenamedCount = executableOps.Count;
+                    summary.SkippedCount = plannedOperations.Count - executableOps.Count;
+                    _statusTracker.CompleteRun(summary);
+                    return summary;
+                }
+
+                summary.Operations = plannedOperations;
+                if (executableOps.Count == 0)
+                {
+                    summary.SkippedCount = plannedOperations.Count;
+                    _statusTracker.CompleteRun(summary);
+                    return summary;
+                }
+
+                _journalManager.CreateBatch(batchId, triggerType);
+
+                int dryRunOnlySkipped = plannedOperations.Count(o => o.CanExecute && o.IsDryRunOnlyLibrary);
+                int completed = 0;
+                bool anyFolderRestructured = false;
+                var movedMediaItems = new List<(Guid ItemId, string TargetPath)>();
+                var failedMediaItems = new HashSet<Guid>();
+
+                foreach (var op in executableOps)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _statusTracker.UpdateProgress(
+                        (double)completed / Math.Max(1, executableOps.Count) * 100.0,
+                        $"Moving {Path.GetFileName(op.SourcePath)}");
+
+                    if (op.OperationType == RenameOperationType.SidecarFile && failedMediaItems.Contains(op.ItemId))
                     {
-                        summary.Errors.Add($"Source file no longer exists: {op.SourcePath}");
+                        summary.Errors.Add($"Skipped sidecar '{op.SourcePath}' because primary media file move failed.");
                         summary.SkippedCount++;
+                        completed++;
+                        progress?.Report((double)completed / Math.Max(1, executableOps.Count) * 100.0);
                         continue;
                     }
 
-                    string? sourceDir = Path.GetDirectoryName(op.SourcePath);
-                    string? targetDir = Path.GetDirectoryName(op.TargetPath);
-                    if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
+                    try
                     {
-                        Directory.CreateDirectory(targetDir);
-                        anyFolderRestructured = true;
+                        if (!File.Exists(op.SourcePath))
+                        {
+                            if (op.OperationType == RenameOperationType.MediaFile)
+                            {
+                                failedMediaItems.Add(op.ItemId);
+                            }
+
+                            summary.Errors.Add($"Source file no longer exists: {op.SourcePath}");
+                            summary.SkippedCount++;
+                            completed++;
+                            progress?.Report((double)completed / Math.Max(1, executableOps.Count) * 100.0);
+                            continue;
+                        }
+
+                        string? sourceDir = Path.GetDirectoryName(op.SourcePath);
+                        string? targetDir = Path.GetDirectoryName(op.TargetPath);
+                        if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
+                        {
+                            Directory.CreateDirectory(targetDir);
+                            anyFolderRestructured = true;
+                        }
+                        else if (!string.Equals(sourceDir, targetDir, StringComparison.OrdinalIgnoreCase))
+                        {
+                            anyFolderRestructured = true;
+                        }
+
+                        // Sidecar target availability was verified at batch start by CollisionDetector;
+                        // allow overwrite for sidecars in case a background saver auto-generated an NFO mid-move.
+                        bool overwriteTarget = op.OperationType == RenameOperationType.SidecarFile;
+                        File.Move(op.SourcePath, op.TargetPath, overwriteTarget);
+
+                        _journalManager.RecordOperation(
+                            batchId,
+                            op.ItemId,
+                            op.SourcePath,
+                            op.TargetPath,
+                            op.OperationType == RenameOperationType.ParentFolder);
+
+                        if (op.OperationType == RenameOperationType.MediaFile)
+                        {
+                            movedMediaItems.Add((op.ItemId, op.TargetPath));
+                        }
+
+                        summary.RenamedCount++;
+
+                        string stopAtRoot = ResolveStopRootForOperation(op);
+                        TryPruneEmptyDirectories(sourceDir, stopAtRoot);
                     }
-                    else if (!string.Equals(sourceDir, targetDir, StringComparison.OrdinalIgnoreCase))
+                    catch (Exception ex)
                     {
-                        anyFolderRestructured = true;
+                        if (op.OperationType == RenameOperationType.MediaFile)
+                        {
+                            failedMediaItems.Add(op.ItemId);
+                        }
+
+                        _logger.LogError(ex, "Error renaming {SourcePath} to {TargetPath}", op.SourcePath, op.TargetPath);
+                        summary.Errors.Add($"Error moving '{op.SourcePath}' -> '{op.TargetPath}': {ex.Message}");
+                        summary.SkippedCount++;
                     }
 
-                    File.Move(op.SourcePath, op.TargetPath);
-
-                    _journalManager.RecordOperation(
-                        batchId,
-                        op.ItemId,
-                        op.SourcePath,
-                        op.TargetPath,
-                        op.OperationType == RenameOperationType.ParentFolder);
-
-                    if (op.OperationType == RenameOperationType.MediaFile)
-                    {
-                        await SyncMovedItemWithLibraryAsync(op.ItemId, op.TargetPath, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    summary.RenamedCount++;
-
-                    string stopAtRoot = ResolveStopRootForOperation(op);
-                    TryPruneEmptyDirectories(sourceDir, stopAtRoot);
+                    completed++;
+                    progress?.Report((double)completed / Math.Max(1, executableOps.Count) * 100.0);
                 }
-                catch (Exception ex)
+
+                // Sync moved media paths with Jellyfin only after all media and sidecar files (e.g. .nfo)
+                // have been moved on disk, preventing Jellyfin's NfoSaver from writing a new .nfo at the
+                // destination before the existing .nfo sidecar is moved.
+                foreach (var moved in movedMediaItems)
                 {
-                    _logger.LogError(ex, "Error renaming {SourcePath} to {TargetPath}", op.SourcePath, op.TargetPath);
-                    summary.Errors.Add($"Error moving '{op.SourcePath}' -> '{op.TargetPath}': {ex.Message}");
-                    summary.SkippedCount++;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await SyncMovedItemWithLibraryAsync(moved.ItemId, moved.TargetPath, cancellationToken).ConfigureAwait(false);
                 }
 
-                completed++;
-                progress?.Report((double)completed / Math.Max(1, executableOps.Count) * 100.0);
-            }
+                if (anyFolderRestructured && summary.RenamedCount > 0)
+                {
+                    TryQueueLibraryScan();
+                }
 
-            if (anyFolderRestructured && summary.RenamedCount > 0)
+                summary.SkippedCount += plannedOperations.Count(o => !o.CanExecute) + dryRunOnlySkipped;
+                string status = summary.Errors.Count == 0 ? "Completed" : "CompletedWithErrors";
+                _journalManager.CompleteBatch(batchId, summary.RenamedCount, status);
+
+                if (config.JournalRetentionDays > 0)
+                {
+                    _journalManager.PruneOlderThan(TimeSpan.FromDays(config.JournalRetentionDays));
+                }
+
+                _statusTracker.CompleteRun(summary);
+                return summary;
+            }
+            catch (Exception ex)
             {
-                TryQueueLibraryScan();
+                _statusTracker.FailRun(ex.Message);
+                throw;
             }
-
-            summary.SkippedCount += plannedOperations.Count(o => !o.CanExecute) + dryRunOnlySkipped;
-            string status = summary.Errors.Count == 0 ? "Completed" : "CompletedWithErrors";
-            _journalManager.CompleteBatch(batchId, summary.RenamedCount, status);
-
-            if (config.JournalRetentionDays > 0)
-            {
-                _journalManager.PruneOlderThan(TimeSpan.FromDays(config.JournalRetentionDays));
-            }
-
-            _statusTracker.CompleteRun(summary);
-            return summary;
         }
-        catch (Exception ex)
+        finally
         {
-            _statusTracker.FailRun(ex.Message);
-            throw;
+            _executionLock.Release();
         }
     }
 
@@ -210,27 +268,35 @@ public class RenameEngineService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(batchId);
 
-        var entriesBeforeRollback = _journalManager.GetBatchEntries(batchId);
-        var result = _journalManager.RollbackBatch(batchId);
-
-        foreach (var entry in entriesBeforeRollback.Where(e => !e.RolledBack && !e.IsDirectory))
+        await _executionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (Guid.TryParse(entry.ItemId, out Guid itemId) && File.Exists(entry.SourcePath))
+            var entriesBeforeRollback = _journalManager.GetBatchEntries(batchId);
+            var result = _journalManager.RollbackBatch(batchId);
+
+            foreach (var entry in entriesBeforeRollback.Where(e => !e.RolledBack && !e.IsDirectory))
             {
-                var item = _libraryManager.GetItemById(itemId);
-                if (item != null && string.Equals(item.Path, entry.TargetPath, StringComparison.OrdinalIgnoreCase))
+                if (Guid.TryParse(entry.ItemId, out Guid itemId) && File.Exists(entry.SourcePath))
                 {
-                    await SyncMovedItemWithLibraryAsync(itemId, entry.SourcePath, cancellationToken).ConfigureAwait(false);
+                    var item = _libraryManager.GetItemById(itemId);
+                    if (item != null && string.Equals(item.Path, entry.TargetPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await SyncMovedItemWithLibraryAsync(itemId, entry.SourcePath, cancellationToken).ConfigureAwait(false);
+                    }
                 }
             }
-        }
 
-        if (result.RestoredCount > 0)
+            if (result.RestoredCount > 0)
+            {
+                TryQueueLibraryScan();
+            }
+
+            return result;
+        }
+        finally
         {
-            TryQueueLibraryScan();
+            _executionLock.Release();
         }
-
-        return result;
     }
 
     private static bool IsActionable(PlannedOperation operation)
@@ -579,6 +645,7 @@ public class RenameEngineService
 
     private async Task SyncMovedItemWithLibraryAsync(Guid itemId, string newPath, CancellationToken cancellationToken)
     {
+        _activeItemSyncs[itemId] = 0;
         try
         {
             var item = _libraryManager.GetItemById(itemId);
@@ -611,6 +678,10 @@ public class RenameEngineService
         {
             _logger.LogWarning(ex, "Could not update library record in-place for item {ItemId}; queuing incremental scan.", itemId);
             TryQueueLibraryScan();
+        }
+        finally
+        {
+            _activeItemSyncs.TryRemove(itemId, out _);
         }
     }
 
