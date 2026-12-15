@@ -109,15 +109,17 @@ with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
 PY
 
 SHA256_SUM="$(sha256sum "${ZIP_PATH}" | awk '{print $1}')"
+MD5_SUM="$(md5sum "${ZIP_PATH}" | awk '{print $1}')"
 echo "${SHA256_SUM}  ${ZIP_NAME}" > "${CHECKSUM_PATH}"
 
 echo "==> Package ready: ${ZIP_PATH}"
 echo "==> SHA-256: ${SHA256_SUM}"
+echo "==> Jellyfin manifest checksum (MD5): ${MD5_SUM}"
 
 if [[ "${UPDATE_MANIFEST}" -eq 1 ]]; then
   SOURCE_URL="https://github.com/${REPO_SLUG}/releases/download/v${VERSION}/${ZIP_NAME}"
   echo "==> Updating ${MANIFEST_PATH} for v${VERSION}..."
-  python3 - "${MANIFEST_PATH}" "${VERSION}" "${TARGET_ABI}" "${SOURCE_URL}" "${SHA256_SUM}" "${TIMESTAMP_UTC}" "${CHANGELOG}" <<'PY'
+  python3 - "${MANIFEST_PATH}" "${VERSION}" "${TARGET_ABI}" "${SOURCE_URL}" "${MD5_SUM}" "${TIMESTAMP_UTC}" "${CHANGELOG}" <<'PY'
 import json, sys
 
 manifest_path, version, target_abi, source_url, checksum, timestamp, changelog = sys.argv[1:8]

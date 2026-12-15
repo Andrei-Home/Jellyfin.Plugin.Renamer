@@ -93,7 +93,7 @@ jobs:
           echo "version=${PLUGIN_VER}" >> "${GITHUB_OUTPUT}"
           echo "tag=v${RAW_VER}" >> "${GITHUB_OUTPUT}"
 
-      - name: Build release zip, SHA-256 checksum & update manifest.json
+      - name: Build release zip, SHA-256 asset & MD5 manifest checksum
         run: |
           chmod +x scripts/build-release.sh
           ./scripts/build-release.sh \

@@ -12,7 +12,7 @@
         "changelog": "Release v1.0.3.0",
         "targetAbi": "10.10.0.0",
         "sourceUrl": "https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases/download/v1.0.3.0/jellyfin-plugin-renamer_1.0.3.0.zip",
-        "checksum": "dfd30e623c0537c8358b11cd3993aa7fcedd06aa3d35709dff6e4d0bff4b6b70",
+        "checksum": "b2305517015513f22222b8eeb5b4298c",
         "timestamp": "2026-12-14T09:08:52Z"
       },
       {
@@ -20,7 +20,7 @@
         "changelog": "Release v1.0.2.0",
         "targetAbi": "10.10.0.0",
         "sourceUrl": "https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases/download/v1.0.2.0/jellyfin-plugin-renamer_1.0.2.0.zip",
-        "checksum": "e7ccc5ad43d47072b2f6bf18c6baafc4e668c8bec11e6f74034d986a654fd61e",
+        "checksum": "d68decfd36d6193ef4b018ddd3737a80",
         "timestamp": "2026-12-12T18:16:04Z"
       },
       {
@@ -28,7 +28,7 @@
         "changelog": "Fix library scope filtering in Preview/Dry-Run Diff and prevent duplicate year suffixes in file and folder names.",
         "targetAbi": "10.10.0.0",
         "sourceUrl": "https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases/download/v1.0.1.0/jellyfin-plugin-renamer_1.0.1.0.zip",
-        "checksum": "9186d263c65cb159656ad608778c748cf911b5f31ea634bc2ca73e23fa3e6e72",
+        "checksum": "bba03a9f95f3a9c3a4d4e0be9ec0ce5f",
         "timestamp": "2026-12-12T17:39:30Z"
       }
     ]

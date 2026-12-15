@@ -121,10 +121,43 @@ dotnet test Jellyfin.Plugin.Renamer.slnx -c Release
 ### Package a Release Bundle
 
 ```bash
-./scripts/build-release.sh --version 1.0.1.0 --target-abi 10.10.0.0
+./scripts/build-release.sh --version 1.2.3.0 --target-abi 10.10.0.0
 ```
 
 Release artifacts (`.zip` bundle and `.sha256` checksum) are written to `dist/`. See [`PLAN.md`](./PLAN.md) for architectural details.
+
+The `.sha256` sidecar is for independent archive verification. Jellyfin validates the manifest's `checksum` using MD5, so the release script writes the MD5 digest there.
+
+### Release to GitHub
+
+Releases are published by the `Build, Test & Release Plugin` GitHub Actions workflow when a `v*` tag is pushed. For a release version such as `1.2.3.0`:
+
+1. Update `<Version>`, `<AssemblyVersion>`, and `<FileVersion>` in the project file, the default `VERSION` in `scripts/build-release.sh`, and the version defaults and packaging version in `.github/workflows/ci-release.yml`.
+2. Build, test, and prepare the local bundle and manifest entry:
+   ```bash
+   VERSION=1.2.3.0
+   tools/dotnet-quiet build Jellyfin.Plugin.Renamer.slnx -c Release
+   tools/dotnet-quiet test Jellyfin.Plugin.Renamer.slnx -c Release
+   ./scripts/build-release.sh \
+     --version "$VERSION" \
+     --target-abi 10.10.0.0 \
+     --changelog "Short summary of the release" \
+     --update-manifest
+   ```
+3. Review `git status` and stage only the intended code, version, and manifest changes. Commit them and push to the default branch:
+   ```bash
+   git add <changed files>
+   git commit -m "Release v1.2.3.0"
+   git push origin main
+   ```
+4. Create and push the matching annotated tag:
+   ```bash
+   git tag -a v1.2.3.0 -m "Release v1.2.3.0"
+   git push origin v1.2.3.0
+   ```
+5. In GitHub Actions, confirm the tag workflow succeeds. It builds and tests the tagged commit, publishes the ZIP and SHA-256 checksum to [GitHub Releases](https://github.com/Andrei-Home/Jellyfin.Plugin.Renamer/releases), and updates `manifest.json` on the default branch with the published package checksum.
+
+Push the commit to the default branch before its tag so the tagged release is based on the published branch history. Running the workflow manually (`workflow_dispatch`) does not publish a GitHub Release; push a `v*` tag for that.
 
 ### Versioning Policy
 
@@ -132,7 +165,7 @@ Increment the 4-part plugin version (`Major.Minor.Patch.0`) **every time code ch
 
 1. Update `<Version>`, `<AssemblyVersion>`, and `<FileVersion>` in [`src/Jellyfin.Plugin.Renamer/Jellyfin.Plugin.Renamer.csproj`](./src/Jellyfin.Plugin.Renamer/Jellyfin.Plugin.Renamer.csproj).
 2. Update the default `VERSION` in [`scripts/build-release.sh`](./scripts/build-release.sh) (and `.github/workflows/ci-release.yml` if present).
-3. Rebuild the release package and prepend the new version entry & SHA-256 checksum to [`manifest.json`](./manifest.json):
+3. Rebuild the release package and prepend the new version entry & MD5 checksum to [`manifest.json`](./manifest.json):
    ```bash
    ./scripts/build-release.sh \
      --version <Major.Minor.Patch.0> \
