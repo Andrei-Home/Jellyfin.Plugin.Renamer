@@ -27,6 +27,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ITokenResolver, TokenResolver>();
         serviceCollection.AddSingleton<IHardlinkDetector, HardlinkDetector>();
         serviceCollection.AddSingleton<RenamerStatusTracker>();
+        serviceCollection.AddSingleton<FolderCleanupService>();
         serviceCollection.AddSingleton<RenameEngineService>();
         serviceCollection.AddHostedService<LibraryEventWatcher>();
     }

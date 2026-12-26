@@ -113,6 +113,34 @@ public class ApiControllersTests : IDisposable
     }
 
     [Fact]
+    public void CleanupFolders_DefaultsToDryRunForSelectedLibrary()
+    {
+        Guid libraryId = Guid.NewGuid();
+        string libraryRoot = Path.Combine(_tempDir, "cleanup_library");
+        string smallFolder = Directory.CreateDirectory(Path.Combine(libraryRoot, "small")).FullName;
+        File.WriteAllText(Path.Combine(smallFolder, "sample.bin"), "small");
+        _libraryManager.GetVirtualFolders().Returns([
+            new VirtualFolderInfo
+            {
+                ItemId = libraryId.ToString(),
+                Name = "Cleanup Library",
+                Locations = [libraryRoot]
+            }
+        ]);
+
+        var controller = new FolderCleanupApiController(_libraryManager, new FolderCleanupService());
+        var action = controller.CleanupFolders(
+            new FolderCleanupRequest { LibraryId = libraryId, ThresholdMegabytes = 1 },
+            CancellationToken.None);
+
+        var summary = Assert.IsType<FolderCleanupSummary>(Assert.IsType<OkObjectResult>(action.Result).Value);
+        Assert.True(summary.DryRun);
+        Assert.Equal(1, summary.WouldDeleteCount);
+        Assert.True(Directory.Exists(libraryRoot));
+        Assert.True(Directory.Exists(smallFolder));
+    }
+
+    [Fact]
     public async Task Preview_OnlyReturnsDiffsForSelectedLibrariesAndHonorsEmptySelection()
     {
         Guid selectedLibId = Guid.NewGuid();

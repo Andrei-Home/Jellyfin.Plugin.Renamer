@@ -52,6 +52,7 @@ export default function (view) {
         const container = getEl('librariesContainer');
         if (!librariesState || librariesState.length === 0) {
             container.innerHTML = '<div class="fieldDescription">No virtual media libraries found on this Jellyfin server.</div>';
+            renderCleanupLibraries();
             return;
         }
 
@@ -106,6 +107,16 @@ export default function (view) {
         }).join('');
 
         container.innerHTML = html;
+        renderCleanupLibraries();
+    }
+
+    function renderCleanupLibraries() {
+        const select = getEl('selCleanupLibrary');
+        if (!select) return;
+        select.innerHTML = librariesState.length
+            ? librariesState.map(lib =>
+                `<option value="${escapeHtml(lib.Id)}">${escapeHtml(lib.Name)}</option>`).join('')
+            : '<option value="">No libraries available</option>';
     }
 
     function syncLibraryDomIntoState() {
@@ -447,6 +458,59 @@ export default function (view) {
         }
     }
 
+    function renderCleanupResults(summary) {
+        const container = getEl('cleanupResultsContainer');
+        const count = summary.DryRun ? summary.WouldDeleteCount : summary.DeletedCount;
+        const action = summary.DryRun ? 'would be deleted' : 'deleted';
+        const items = summary.Items || [];
+        const rows = items.map(item => `
+            <tr>
+                <td>${escapeHtml(item.Status)}</td>
+                <td>${escapeHtml(item.Path)}</td>
+                <td>${(Number(item.SizeBytes || 0) / (1024 * 1024)).toFixed(2)} MB</td>
+                <td>${escapeHtml(item.Message || '')}</td>
+            </tr>`).join('');
+        container.innerHTML = `
+            <p class="fieldDescription">${count} folder(s) ${action}; ${summary.ErrorCount} error(s). Root folders were protected.</p>
+            ${rows ? `<table class="stripedTable"><thead><tr><th>Status</th><th>Folder</th><th>Size</th><th>Details</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
+    }
+
+    async function runFolderCleanup() {
+        const libraryId = getEl('selCleanupLibrary').value;
+        const thresholdMegabytes = Number(getEl('txtCleanupThresholdMb').value);
+        const dryRun = getEl('chkCleanupDryRun').checked;
+        if (!libraryId) {
+            showToast('Select a library before scanning folders.');
+            return;
+        }
+        if (!Number.isSafeInteger(thresholdMegabytes) || thresholdMegabytes < 0) {
+            showToast('Enter a non-negative whole-number size threshold in MB.');
+            return;
+        }
+        if (!dryRun && !window.confirm(
+            'Permanently delete every matching subfolder and all files in it from this library? This cannot be undone. The library root itself is protected.'))
+        {
+            return;
+        }
+
+        Dashboard.showLoadingMsg();
+        try {
+            const summary = await apiFetchJson('Plugins/Renamer/CleanupFolders', 'POST', {
+                LibraryId: libraryId,
+                ThresholdMegabytes: thresholdMegabytes,
+                DryRun: dryRun
+            });
+            renderCleanupResults(summary);
+            showToast(dryRun
+                ? `Dry run complete: ${summary.WouldDeleteCount} folder(s) would be deleted.`
+                : `Cleanup complete: ${summary.DeletedCount} folder(s) deleted, ${summary.ErrorCount} error(s).`);
+        } catch (err) {
+            showToast('Folder cleanup failed: ' + (err.message || err));
+        } finally {
+            Dashboard.hideLoadingMsg();
+        }
+    }
+
     async function loadJournal() {
         const container = getEl('journalContainer');
         try {
@@ -625,6 +689,7 @@ export default function (view) {
 
         getEl('btnPreviewDiff').addEventListener('click', runPreviewDiff);
         getEl('btnExecuteNow').addEventListener('click', runExecuteNow);
+        getEl('btnCleanupFolders').addEventListener('click', runFolderCleanup);
         getEl('btnRefreshJournal').addEventListener('click', loadJournal);
         getEl('btnPruneJournal').addEventListener('click', pruneJournalNow);
 

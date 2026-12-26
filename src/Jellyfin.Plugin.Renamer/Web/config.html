@@ -387,9 +387,36 @@
                 <div id="diffResultsContainer" class="renamer-table-wrap"></div>
             </div>
 
-            <!-- 5. Transaction Journal & Rollback -->
             <div class="renamer-section">
-                <h3 class="sectionTitle">5. Transaction Journal &amp; One-Click Rollback</h3>
+                <h3 class="sectionTitle">5. Remove Small Folders</h3>
+                <div class="fieldDescription" style="margin-bottom: 0.85rem;">
+                    Scans one library at a time and measures each subfolder recursively. A matching folder and all of its contents are deleted together. Library root folders are always protected.
+                </div>
+                <div class="renamer-grid-2">
+                    <div>
+                        <label class="inputLabel" for="selCleanupLibrary">Library</label>
+                        <select is="emby-select" id="selCleanupLibrary"></select>
+                    </div>
+                    <div>
+                        <label class="inputLabel" for="txtCleanupThresholdMb">Delete folders smaller than (MB)</label>
+                        <input is="emby-input" type="number" id="txtCleanupThresholdMb" min="0" step="1" value="1" />
+                    </div>
+                </div>
+                <label style="display:flex;align-items:center;gap:0.5rem;margin:0.85rem 0;cursor:pointer;">
+                    <input type="checkbox" id="chkCleanupDryRun" checked />
+                    <span>Dry run only (show candidates without deleting)</span>
+                </label>
+                <div class="renamer-toolbar">
+                    <button is="emby-button" type="button" id="btnCleanupFolders" class="raised button-submit">
+                        <span>Scan / Remove Small Folders</span>
+                    </button>
+                </div>
+                <div id="cleanupResultsContainer" class="renamer-table-wrap"></div>
+            </div>
+
+            <!-- 6. Transaction Journal & Rollback -->
+            <div class="renamer-section">
+                <h3 class="sectionTitle">6. Transaction Journal &amp; One-Click Rollback</h3>
                 <div class="fieldDescription" style="margin-bottom: 0.85rem;">
                     Every physical file and folder move is logged in an ACID SQLite journal. Revert any completed batch in reverse chronological order.
                 </div>

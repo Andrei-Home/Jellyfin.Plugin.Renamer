@@ -132,6 +132,89 @@ public class PruneJournalResponse
 }
 
 /// <summary>
+/// Request for finding or deleting library subfolders below a size threshold.
+/// </summary>
+public class FolderCleanupRequest
+{
+    /// <summary>
+    /// Gets or sets the Jellyfin library identifier.
+    /// </summary>
+    public Guid LibraryId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the maximum folder size in megabytes; folders strictly smaller than this are selected.
+    /// </summary>
+    public long ThresholdMegabytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to report candidates without deleting them.
+    /// </summary>
+    public bool DryRun { get; set; } = true;
+}
+
+/// <summary>
+/// Result of a library folder cleanup scan.
+/// </summary>
+public class FolderCleanupSummary
+{
+    /// <summary>
+    /// Gets or sets a value indicating whether this was a dry run.
+    /// </summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>
+    /// Gets or sets the configured threshold in bytes.
+    /// </summary>
+    public long ThresholdBytes { get; set; }
+
+    /// <summary>
+    /// Gets the folders that were selected, deleted, or could not be processed.
+    /// </summary>
+    public List<FolderCleanupItem> Items { get; } = new();
+
+    /// <summary>
+    /// Gets the count of folders that were removed.
+    /// </summary>
+    public int DeletedCount => Items.Count(item => item.Status == "Deleted");
+
+    /// <summary>
+    /// Gets the count of folders that would be removed in dry-run mode.
+    /// </summary>
+    public int WouldDeleteCount => Items.Count(item => item.Status == "WouldDelete");
+
+    /// <summary>
+    /// Gets the count of folders that could not be processed.
+    /// </summary>
+    public int ErrorCount => Items.Count(item => item.Status == "Failed");
+}
+
+/// <summary>
+/// Describes a folder considered by the cleanup scan.
+/// </summary>
+public class FolderCleanupItem
+{
+    /// <summary>
+    /// Gets or sets the full path of the folder.
+    /// </summary>
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the recursive size in bytes when it could be calculated.
+    /// </summary>
+    public long SizeBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the result status: WouldDelete, Deleted, or Failed.
+    /// </summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the failure detail when processing could not complete.
+    /// </summary>
+    public string? Message { get; set; }
+}
+
+/// <summary>
 /// Request body for live template validation and sample formatting.
 /// </summary>
 public class TemplateValidationRequest

@@ -10,6 +10,7 @@ A metadata-driven media file, parent folder, and sidecar renaming plugin for **J
 - **Coordinated Sidecar & Folder Restructuring** — Automatically moves and renames matching subtitles (`.srt`, `.ass`, `.vtt`, `.sub`, `.idx`), metadata (`.nfo`, `.xml`), and artwork (`-thumb.jpg`, `-poster.jpg`, `-fanart.jpg`, `.tbn`), then safely prunes empty leftover directories within the library root.
 - **Opt-In Granular Library Scoping** — Select strictly which Jellyfin libraries are enabled, configure subfolder exclusions (e.g. `_incoming`, `extras`), set per-library template overrides, or lock individual libraries to **Dry-Run Only** mode.
 - **Interactive Preview / Dry-Run Diff** — Simulate planned `Source -> Target` moves across enabled libraries in the Jellyfin Dashboard with safety status badges before touching disk.
+- **Small Folder Cleanup** — Manually scan one library for subfolders below a configurable size (recursive size in MB), review candidates in dry-run mode (enabled by default), or confirm permanent deletion. Library root folders are always protected.
 - **Built-In Safety Guardrails**:
   - **Active Playback Guard** — Skips files currently being streamed or transcoded by active Jellyfin sessions.
   - **Metadata Match Verification** — Optionally skips unmatched media lacking external provider IDs (`IMDb`, `TMDb`, or `TVDb`) so raw release filenames aren't cemented prematurely.
@@ -51,6 +52,7 @@ A metadata-driven media file, parent folder, and sidecar renaming plugin for **J
 4. **Save Configuration** — Persist your library selection, templates, and safety settings.
 5. **Preview / Dry-Run Diff** — Click **Preview / Dry-Run Diff** to audit every planned path change and safety badge across enabled libraries.
 6. **Execute or Undo** — Click **Run Now (Execute on Disk)** to apply changes, or use **Undo** under *Transaction Journal* to revert any recorded batch.
+7. **Clean Small Folders (Optional)** — Select a library and size threshold under *Remove Small Folders*. Review the results with dry run enabled, then disable dry run and confirm to permanently delete selected folders and their contents. Library roots cannot be deleted.
 
 ---
 
@@ -96,6 +98,7 @@ All endpoints require administrator elevation (`RequiresElevation`) and are root
 | `POST` | `/Plugins/Renamer/ValidateTemplate` | Validates template syntax and renders a sample output string. |
 | `POST` | `/Plugins/Renamer/Preview` | Returns actionable planned rename operations across selected/enabled libraries without disk writes. |
 | `POST` | `/Plugins/Renamer/Execute` | Executes a rename batch (supports `DryRun` override and `409 Conflict` run-lock protection). |
+| `POST` | `/Plugins/Renamer/CleanupFolders` | Scans a selected library for subfolders recursively smaller than the supplied MB threshold; dry-run defaults to true. |
 | `GET` | `/Plugins/Renamer/Status` | Returns live progress percentage, active status, and last run summary. |
 | `GET` | `/Plugins/Renamer/Journal` | Lists recent SQLite transaction batches (`?limit=50`). |
 | `GET` | `/Plugins/Renamer/Journal/{batchId}` | Lists all recorded file moves within a specific batch. |
